@@ -16,7 +16,7 @@ python -m pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/
 python -m pip install -r requirements.txt
 ```
 
-Для клонирования нужен доступ к приватному репозиторию. Модель [LLaDA-8B-Base](https://huggingface.co/GSAI-ML/LLaDA-8B-Base) и [WikiText-103](https://huggingface.co/datasets/Salesforce/wikitext/tree/main/wikitext-103-raw-v1) скачиваются автоматически с фиксированных ревизий. Сбор идёт в BF16 на GPU, статистики переходов считаются в FP64.
+Модель [LLaDA-8B-Base](https://huggingface.co/GSAI-ML/LLaDA-8B-Base) и [WikiText-103](https://huggingface.co/datasets/Salesforce/wikitext/tree/main/wikitext-103-raw-v1) скачиваются автоматически с фиксированных ревизий. Сбор идёт в BF16 на GPU, статистики переходов считаются в FP64.
 
 ## Запуск
 
