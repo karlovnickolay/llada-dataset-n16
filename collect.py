@@ -104,17 +104,21 @@ def sample_continuations(response_logits, prompts, n, k, temperature, gen, devic
 
 @torch.inference_mode()
 def batch_stats(logits, targets, revealed, temperature, store_extra, store_pair):
-    # Same confidence distribution, tie rule, and FP64 CDF as the Kaggle notebook.
+    # Use the sampler's FP64 softmax for comparisons. exp(log_softmax) can round a tie differently.
     rows, n, vocab = logits.shape
     logits = logits.double()
     logp = logits.log_softmax(-1)
-    p = logp.exp()
-    logq = logp if temperature == 1.0 else (logits / temperature).log_softmax(-1)
-    q = p if temperature == 1.0 else logq.exp()
+    p = logits.softmax(-1)
+    if temperature == 1.0:
+        logq, q = logp, p
+    else:
+        tempered = logits / temperature
+        logq, q = tempered.log_softmax(-1), tempered.softmax(-1)
+        del tempered
     scores = p.gather(-1, targets[..., None]).squeeze(-1)
     stats = {"logq": logq.gather(-1, targets[..., None]).squeeze(-1)}
     if temperature != 1.0:
-        stats["logp"] = scores.log()
+        stats["logp"] = logp.gather(-1, targets[..., None]).squeeze(-1)
     if store_extra:
         top = p.topk(2, -1).values
         stats.update(top1=top[..., 0], top2=top[..., 1], entropy=-(p * logp).nan_to_num(0.0).sum(-1))
@@ -239,7 +243,7 @@ def collect(args):
                 n_gen_per_prompt=args.gen_per_prompt, prefix_len=args.prefix_len, store_extra=args.store_extra,
                 shard_prompts=args.shard_prompts, seed=args.seed, keys=keys, split=args.split,
                 store_pair=args.store_pair, dtype=args.dtype, num_workers=1, worker_id=0,
-                model_revision=MODEL_REVISION, corpus_revision=CORPUS_REVISION)
+                model_revision=MODEL_REVISION, corpus_revision=CORPUS_REVISION, transition_version=2)
     meta_path = args.out / "meta.json"
     if meta_path.exists():
         if json.loads(meta_path.read_text(encoding="utf-8")) != meta:
@@ -266,7 +270,7 @@ def collect(args):
 
     device = torch.device("cuda:0")
     print(f"GPU: {torch.cuda.get_device_name(device)} | {args.dtype} | batch size {args.batch_size}", flush=True)
-    model_path = snapshot_download(MODEL, revision=MODEL_REVISION, max_workers=2,
+    model_path = snapshot_download(MODEL, revision=MODEL_REVISION, max_workers=2, resume_download=True,
                                    allow_patterns=["*.json", "*.py", "*.safetensors"])
     tokenizer = AutoTokenizer.from_pretrained(model_path, trust_remote_code=True)
     windows = load_windows(tokenizer, args)
@@ -275,13 +279,16 @@ def collect(args):
 
     @torch.inference_mode()
     def response_logits(sequences):
-        return torch.cat([model(batch).logits[:, -args.n:].float()
-                          for batch in sequences.split(args.batch_size)])
+        logits = [model(batch).logits[:, -args.n:].float()
+                  for batch in sequences.split(args.batch_size)]
+        logits = logits[0] if len(logits) == 1 else torch.cat(logits)
+        if not torch.isfinite(logits).all().item():
+            raise RuntimeError(f"LLaDA produced non-finite logits in {args.dtype}")
+        return logits
 
     with torch.inference_mode():
         probe = torch.tensor([windows[0][0] + [MASK_ID] * args.n], device=device)
-        if not torch.isfinite(response_logits(probe)).all().item():
-            raise RuntimeError(f"LLaDA produced non-finite logits in {args.dtype}")
+        response_logits(probe)
     for shard in pending:
         print(f"Shard {shard:05d} ({done + 1}/{len(paths)})", flush=True)
         arrays = collect_shard(windows, shard, response_logits, args, device, keys)

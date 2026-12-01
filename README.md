@@ -14,6 +14,7 @@ python3.11 -m venv .venv
 source .venv/bin/activate
 python -m pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cu124
 python -m pip install -r requirements.txt
+python -c 'import torch; assert torch.cuda.is_available(), "CUDA unavailable"; print(torch.cuda.get_device_name(0))'
 ```
 
 Модель [LLaDA-8B-Base](https://huggingface.co/GSAI-ML/LLaDA-8B-Base) и [WikiText-103](https://huggingface.co/datasets/Salesforce/wikitext/tree/main/wikitext-103-raw-v1) скачиваются автоматически с фиксированных ревизий. По умолчанию модель работает в BF16 на GPU. Статистики переходов считаются в FP64.
@@ -28,7 +29,7 @@ python collect.py --n 8 --prompts 1 --out results/smoke
 python -u collect.py --split heldout --seed 1 --prompts 100 --out results/llada_n16_T1.0
 ```
 
-Для продолжения после остановки повторите команду. Готовые шарды будут пропущены, прерванный шард посчитается заново. Скрипт печатает скорость в состояниях в секунду и время до конца текущего шарда.
+Для продолжения после остановки повторите команду. Готовые шарды будут пропущены, прерванный шард посчитается заново. Скрипт печатает скорость в состояниях в секунду и время до конца текущего шарда. Если папка создана версией сборщика до исправления округления уверенностей, укажите новую папку через `--out`.
 
 ## Параметры скрипта
 
