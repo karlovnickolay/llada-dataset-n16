@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+results/
+*.npz
+*.log
+*.tmp
+.collect.lock
