@@ -1,4 +1,4 @@
-"""Collect exhaustive subset transition tables in the LLaDA Kaggle NPZ format."""
+"""Collect iLLaDA subset transition tables in the original LLaDA Kaggle NPZ format."""
 
 import argparse
 import json
@@ -13,11 +13,12 @@ import numpy as np
 import torch
 
 
-MODEL = "GSAI-ML/LLaDA-8B-Base"
-MODEL_REVISION = "0f2787f2d87eac5eed8a087d5ecd24277e6255b2"
+MODEL = "GSAI-ML/iLLaDA-8B-Base"
+MODEL_REVISION = "a1b5b5f8a31a3854a46205ee584178c04b45ec9a"
 CORPUS = "Salesforce/wikitext"
 CORPUS_REVISION = "b08601e04326c79dfdd32d625aee71d232d685c3"
-MASK_ID = 126336
+MASK_TOKEN = "<[MASK]>"
+MASK_ID = 5
 GEN_PROMPTS_PER_BATCH = 32
 
 
@@ -243,7 +244,8 @@ def collect(args):
                 n_gen_per_prompt=args.gen_per_prompt, prefix_len=args.prefix_len, store_extra=args.store_extra,
                 shard_prompts=args.shard_prompts, seed=args.seed, keys=keys, split=args.split,
                 store_pair=args.store_pair, dtype=args.dtype, num_workers=1, worker_id=0,
-                model_revision=MODEL_REVISION, corpus_revision=CORPUS_REVISION, transition_version=2)
+                model_revision=MODEL_REVISION, corpus_revision=CORPUS_REVISION,
+                mask_token_id=MASK_ID, transition_version=2)
     meta_path = args.out / "meta.json"
     if meta_path.exists():
         if json.loads(meta_path.read_text(encoding="utf-8")) != meta:
@@ -270,20 +272,23 @@ def collect(args):
 
     device = torch.device("cuda:0")
     print(f"GPU: {torch.cuda.get_device_name(device)} | {args.dtype} | batch size {args.batch_size}", flush=True)
-    model_path = snapshot_download(MODEL, revision=MODEL_REVISION, max_workers=2, resume_download=True,
-                                   allow_patterns=["*.json", "*.py", "*.safetensors"])
+    model_path = snapshot_download(MODEL, revision=MODEL_REVISION, max_workers=2,
+                                   allow_patterns=["*.json", "*.py", "*.jinja", "*.safetensors"])
     tokenizer = AutoTokenizer.from_pretrained(model_path, trust_remote_code=True)
+    if tokenizer.get_added_vocab().get(MASK_TOKEN) != MASK_ID:
+        raise RuntimeError(f"Expected {MASK_TOKEN} at token ID {MASK_ID} in the iLLaDA tokenizer")
     windows = load_windows(tokenizer, args)
     model = AutoModel.from_pretrained(model_path, trust_remote_code=True, use_safetensors=True,
-                                      torch_dtype=getattr(torch, args.dtype), device_map={"": 0}).eval()
+                                      dtype=getattr(torch, args.dtype), device_map={"": 0},
+                                      attn_implementation="sdpa").eval()
 
     @torch.inference_mode()
     def response_logits(sequences):
-        logits = [model(batch).logits[:, -args.n:].float()
+        logits = [model(batch, logits_to_keep=args.n).logits.float()
                   for batch in sequences.split(args.batch_size)]
         logits = logits[0] if len(logits) == 1 else torch.cat(logits)
         if not torch.isfinite(logits).all().item():
-            raise RuntimeError(f"LLaDA produced non-finite logits in {args.dtype}")
+            raise RuntimeError(f"iLLaDA produced non-finite logits in {args.dtype}")
         return logits
 
     with torch.inference_mode():

@@ -1,7 +1,7 @@
-accelerate==0.27.2
+accelerate==1.11.0
 filelock==3.16.1
-huggingface_hub==0.21.4
+huggingface_hub==0.36.0
 numpy==1.26.4
 pyarrow==17.0.0
-safetensors==0.5.3
-transformers==4.38.2
+safetensors==0.6.2
+transformers==4.57.1
